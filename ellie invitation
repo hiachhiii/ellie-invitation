@@ -1,0 +1,425 @@
+"""
+Ellie's 1st Birthday - Interactive Invitation (pygame)
+Melon-party theme: watermelon slices, pastel balloons, bunting & confetti.
+
+Run on desktop:   pip install pygame   then   python ellie_invitation.py
+Run in browser:   pip install pygbag    then   pygbag ellie_invitation.py   (rename folder to main.py first)
+                  (the asyncio loop at the bottom makes it web-ready)
+"""
+import asyncio
+import math
+import random
+import webbrowser
+
+import pygame
+
+# ----------------------------------------------------------------------------
+# EDIT THESE
+# ----------------------------------------------------------------------------
+CHILD_NAME = "Ellie"
+PARTY_TIME = "12:00 PM"
+PARTY_DATE = "Save the date!"          # e.g. "Saturday, December 20, 2026"
+ADDRESS_LINES = ["Kaypian Rd, SJDM,", "3023 Bulacan"]
+WEBSITE_URL = "https://your-website-here.com"   # <-- put your website link here
+MAPS_URL = "https://www.google.com/maps/search/?api=1&query=Kaypian+Rd+SJDM+3023+Bulacan"
+# ----------------------------------------------------------------------------
+
+W, H = 480, 800
+FPS = 60
+
+# Pastel palette
+CREAM = (255, 249, 238)
+PINK = (255, 190, 206)
+HOT_PINK = (255, 120, 150)
+MINT = (190, 238, 215)
+SKY = (186, 222, 255)
+LEMON = (255, 244, 176)
+LAVENDER = (214, 200, 245)
+PEACH = (255, 214, 187)
+MELON_RIND = (98, 196, 128)
+MELON_RIND_LIGHT = (200, 240, 200)
+MELON_FLESH = (255, 112, 130)
+SEED = (60, 50, 60)
+INK = (92, 70, 110)
+WHITE = (255, 255, 255)
+PASTELS = [PINK, MINT, SKY, LEMON, LAVENDER, PEACH]
+PASTEL_NAMES = ["Blush", "Mint", "Sky", "Lemon", "Lilac", "Peach"]
+
+
+# ----------------------------------------------------------------------------
+# helpers
+# ----------------------------------------------------------------------------
+_font_cache = {}
+
+
+def font(size):
+    if size not in _font_cache:
+        try:
+            _font_cache[size] = pygame.font.SysFont("comicsansms,chalkboard,arialrounded,arial", size, bold=True)
+        except Exception:
+            _font_cache[size] = pygame.font.Font(None, int(size * 1.2))
+    return _font_cache[size]
+
+
+def text(surf, s, size, color, center, shadow=True):
+    f = font(size)
+    if shadow:
+        sh = f.render(s, True, WHITE)
+        surf.blit(sh, sh.get_rect(center=(center[0] + 2, center[1] + 3)))
+    img = f.render(s, True, color)
+    rect = img.get_rect(center=center)
+    surf.blit(img, rect)
+    return rect
+
+
+def gradient(top, bottom):
+    surf = pygame.Surface((W, H))
+    for y in range(H):
+        k = y / H
+        c = tuple(int(top[i] + (bottom[i] - top[i]) * k) for i in range(3))
+        pygame.draw.line(surf, c, (0, y), (W, y))
+    return surf
+
+
+def open_url(url):
+    try:  # browser (pygbag)
+        import platform
+        platform.window.open(url, "_blank")
+        return
+    except Exception:
+        pass
+    try:
+        webbrowser.open(url)
+    except Exception:
+        pass
+
+
+def draw_star(surf, color, cx, cy, size):
+    pts = []
+    for i in range(8):
+        ang = math.pi / 4 * i
+        r = size if i % 2 == 0 else size * 0.28
+        pts.append((cx + math.cos(ang) * r, cy + math.sin(ang) * r))
+    pygame.draw.polygon(surf, color, pts)
+
+
+def draw_heart(surf, color, cx, cy, s):
+    pygame.draw.circle(surf, color, (cx - s // 2, cy - s // 4), s // 2)
+    pygame.draw.circle(surf, color, (cx + s // 2, cy - s // 4), s // 2)
+    pygame.draw.polygon(surf, color, [(cx - s, cy - s // 8), (cx + s, cy - s // 8), (cx, cy + s)])
+
+
+def draw_cloud(surf, x, y, scale=1.0):
+    for dx, dy, r in [(-30, 6, 22), (0, -6, 30), (32, 6, 24), (10, 12, 22), (-12, 14, 20)]:
+        pygame.draw.circle(surf, WHITE, (int(x + dx * scale), int(y + dy * scale)), int(r * scale))
+
+
+def draw_balloon(surf, x, y, color, t, phase=0.0, size=34):
+    sway = math.sin(t * 1.4 + phase) * 8
+    bx, by = x + sway, y + math.sin(t * 1.1 + phase) * 8
+    # string
+    pygame.draw.line(surf, (170, 160, 185), (bx, by + size * 1.25), (x - sway * 0.3, by + size * 3.2), 2)
+    # body
+    pygame.draw.ellipse(surf, color, (bx - size, by - size * 1.2, size * 2, size * 2.5))
+    pygame.draw.polygon(surf, color, [(bx - 6, by + size * 1.3), (bx + 6, by + size * 1.3), (bx, by + size * 1.15)])
+    pygame.draw.ellipse(surf, WHITE, (bx - size * 0.6, by - size * 0.9, size * 0.4, size * 0.7))
+
+
+def draw_bunting(surf, t):
+    n = 9
+    def line_y(x):
+        return 14 + 26 * math.sin(math.pi * x / W)
+    pts = [(x, line_y(x)) for x in range(0, W + 1, 10)]
+    pygame.draw.lines(surf, INK, False, pts, 2)
+    wdt = W / n
+    for i in range(n):
+        x0 = i * wdt + 6
+        x1 = (i + 1) * wdt - 6
+        xm = (x0 + x1) / 2
+        wave = math.sin(t * 2 + i) * 3
+        col = PASTELS[i % len(PASTELS)]
+        pygame.draw.polygon(surf, col, [(x0, line_y(x0)), (x1, line_y(x1)), (xm + wave, line_y(xm) + 44)])
+        pygame.draw.polygon(surf, INK, [(x0, line_y(x0)), (x1, line_y(x1)), (xm + wave, line_y(xm) + 44)], 2)
+
+
+def draw_melon(surf, cx, cy, r, t=0.0):
+    """Cute watermelon slice (half circle)."""
+    tmp = pygame.Surface((2 * r + 12, r + 12), pygame.SRCALPHA)
+    c = (r + 6, 6)
+    pygame.draw.circle(tmp, MELON_RIND, c, r)
+    pygame.draw.circle(tmp, MELON_RIND_LIGHT, c, r - 10)
+    pygame.draw.circle(tmp, MELON_FLESH, c, r - 20)
+    for ang, rad in [(25, 0.55), (50, 0.35), (75, 0.6), (105, 0.6), (130, 0.35), (155, 0.55), (90, 0.25), (65, 0.8), (115, 0.8)]:
+        a = math.radians(ang)
+        sx = c[0] + math.cos(a) * (r - 20) * rad
+        sy = c[1] + math.sin(a) * (r - 20) * rad
+        pygame.draw.ellipse(tmp, SEED, (sx - 5, sy - 8, 10, 16))
+    surf.blit(tmp, (cx - r - 6, cy - 6))
+
+
+def draw_pin(surf, cx, cy, s, color=HOT_PINK):
+    pygame.draw.polygon(surf, color, [(cx - s * 0.8, cy + s * 0.2), (cx + s * 0.8, cy + s * 0.2), (cx, cy + s * 1.9)])
+    pygame.draw.circle(surf, color, (cx, cy), int(s))
+    pygame.draw.circle(surf, WHITE, (cx, cy), int(s * 0.42))
+
+
+def draw_clock(surf, cx, cy, r, t):
+    pygame.draw.circle(surf, WHITE, (cx, cy), r)
+    pygame.draw.circle(surf, MINT, (cx, cy), r, 5)
+    pygame.draw.line(surf, INK, (cx, cy), (cx, cy - r * 0.6), 4)       # hour hand at 12
+    pygame.draw.line(surf, INK, (cx, cy), (cx, cy - r * 0.78), 3)      # minute hand at 12
+    pygame.draw.circle(surf, HOT_PINK, (cx, cy), 4)
+
+
+def rounded(surf, color, rect, radius=24, alpha=None, border=None):
+    if alpha is not None:
+        s = pygame.Surface(rect.size, pygame.SRCALPHA)
+        pygame.draw.rect(s, (*color, alpha), s.get_rect(), border_radius=radius)
+        surf.blit(s, rect.topleft)
+    else:
+        pygame.draw.rect(surf, color, rect, border_radius=radius)
+    if border:
+        pygame.draw.rect(surf, border, rect, 3, border_radius=radius)
+
+
+class Button:
+    def __init__(self, label, center, size=(270, 62), color=HOT_PINK, action=None, font_size=26):
+        self.label = label
+        self.base = pygame.Rect(0, 0, *size)
+        self.base.center = center
+        self.color = color
+        self.action = action
+        self.font_size = font_size
+
+    def draw(self, surf, t, mouse):
+        hover = self.base.collidepoint(mouse)
+        pulse = 1 + (0.03 * math.sin(t * 4) if not hover else 0.06)
+        r = self.base.inflate(self.base.w * (pulse - 1), self.base.h * (pulse - 1))
+        pygame.draw.rect(surf, INK, r.move(0, 5), border_radius=30)
+        pygame.draw.rect(surf, self.color, r, border_radius=30)
+        pygame.draw.rect(surf, WHITE, r, 3, border_radius=30)
+        text(surf, self.label, self.font_size, WHITE, r.center, shadow=False)
+        # little shine
+        pygame.draw.ellipse(surf, (255, 255, 255, 90), (r.x + 18, r.y + 7, 38, 10))
+
+
+class Confetti:
+    def __init__(self):
+        self.reset(True)
+
+    def reset(self, initial=False):
+        self.x = random.uniform(0, W)
+        self.y = random.uniform(-H, 0) if not initial else random.uniform(-50, H)
+        self.vy = random.uniform(30, 80)
+        self.sw = random.uniform(0.5, 2.0)
+        self.ph = random.uniform(0, 6.28)
+        self.c = random.choice(PASTELS + [HOT_PINK, MELON_RIND])
+        self.s = random.randint(5, 9)
+        self.shape = random.choice(["c", "r"])
+
+    def update(self, dt):
+        self.y += self.vy * dt
+        self.x += math.sin(self.ph + self.y * 0.02) * self.sw
+        if self.y > H + 10:
+            self.reset()
+
+    def draw(self, surf):
+        if self.shape == "c":
+            pygame.draw.circle(surf, self.c, (int(self.x), int(self.y)), self.s // 2 + 1)
+        else:
+            pygame.draw.rect(surf, self.c, (int(self.x), int(self.y), self.s, self.s - 2), border_radius=2)
+
+
+# ----------------------------------------------------------------------------
+# slides
+# ----------------------------------------------------------------------------
+BACKGROUNDS = {}
+
+
+def init_backgrounds():
+    BACKGROUNDS[0] = gradient((255, 226, 236), (200, 232, 255))
+    BACKGROUNDS[1] = gradient((255, 244, 200), (255, 218, 232))
+    BACKGROUNDS[2] = gradient((200, 240, 222), (200, 222, 255))
+
+
+def slide_cover(surf, t, confetti):
+    surf.blit(BACKGROUNDS[0], (0, 0))
+    for c in confetti:
+        c.draw(surf)
+    draw_cloud(surf, 90 + math.sin(t * 0.5) * 20, 130, 0.9)
+    draw_cloud(surf, 390 - math.sin(t * 0.4) * 20, 520, 1.0)
+    draw_bunting(surf, t)
+
+    draw_balloon(surf, 62, 330, PINK, t, 0.0)
+    draw_balloon(surf, 100, 400, LEMON, t, 1.3, 28)
+    draw_balloon(surf, 418, 330, SKY, t, 2.0)
+    draw_balloon(surf, 380, 405, LAVENDER, t, 3.1, 28)
+
+    text(surf, "Come celebrate!", 26, INK, (W // 2, 112))
+    text(surf, f"{CHILD_NAME}'s", 78, HOT_PINK, (W // 2, 178))
+    text(surf, "1st Birthday", 54, MELON_RIND, (W // 2, 246))
+
+    bounce = abs(math.sin(t * 2.2)) * 18
+    cx, cy = W // 2, int(400 - bounce)
+    draw_melon(surf, cx, cy, 120, t)
+    # number-one badge
+    bx, by = cx + 112, cy - 40 + math.sin(t * 3) * 4
+    pygame.draw.circle(surf, INK, (bx, int(by) + 4), 46)
+    pygame.draw.circle(surf, LEMON, (bx, int(by)), 46)
+    pygame.draw.circle(surf, WHITE, (bx, int(by)), 46, 4)
+    text(surf, "1", 62, HOT_PINK, (bx, int(by)), shadow=False)
+
+    for i, (sx, sy) in enumerate([(70, 220), (420, 215), (120, 560), (360, 590), (240, 305)]):
+        draw_star(surf, [LEMON, WHITE, PEACH, LAVENDER, WHITE][i], sx, sy, 8 + 6 * abs(math.sin(t * 2 + i)))
+
+    text(surf, "A sweet little melon party", 26, INK, (W // 2, 590))
+    text(surf, "tap continue to see the details", 19, (140, 120, 160), (W // 2, 628), shadow=False)
+
+
+def slide_details(surf, t, confetti):
+    surf.blit(BACKGROUNDS[1], (0, 0))
+    for c in confetti:
+        c.draw(surf)
+    draw_bunting(surf, t)
+
+    text(surf, "You're invited!", 52, HOT_PINK, (W // 2, 120))
+    text(surf, f"to {CHILD_NAME}'s 1st Birthday", 28, INK, (W // 2, 170))
+
+    # time card
+    card = pygame.Rect(40, 210, W - 80, 170)
+    rounded(surf, WHITE, card, 30, alpha=215, border=PINK)
+    draw_clock(surf, 120, 295, 42, t)
+    text(surf, PARTY_TIME, 44, INK, (300, 275))
+    text(surf, PARTY_DATE, 22, (140, 120, 160), (300, 322), shadow=False)
+    text(surf, "Party time!", 20, MELON_RIND, (300, 355), shadow=False)
+
+    # dress code card
+    card2 = pygame.Rect(40, 405, W - 80, 220)
+    rounded(surf, WHITE, card2, 30, alpha=215, border=MINT)
+    text(surf, "Dress Code", 34, INK, (W // 2, 440))
+    text(surf, "Pastel colors, please!", 22, HOT_PINK, (W // 2, 478), shadow=False)
+    for i, col in enumerate(PASTELS):
+        x = 95 + (i % 3) * 145
+        y = 525 + (i // 3) * 65
+        bob = math.sin(t * 2.5 + i) * 3
+        pygame.draw.circle(surf, (220, 210, 225), (x, int(y + bob) + 3), 24)
+        pygame.draw.circle(surf, col, (x, int(y + bob)), 24)
+        pygame.draw.circle(surf, WHITE, (x, int(y + bob)), 24, 3)
+        text(surf, PASTEL_NAMES[i], 14, INK, (x, int(y + bob) + 36), shadow=False)
+
+
+def slide_location(surf, t, confetti):
+    surf.blit(BACKGROUNDS[2], (0, 0))
+    for c in confetti:
+        c.draw(surf)
+    draw_bunting(surf, t)
+    draw_cloud(surf, 80, 150, 0.7)
+    draw_cloud(surf, 410, 190, 0.8)
+
+    bob = math.sin(t * 3) * 6
+    draw_pin(surf, W // 2, int(150 + bob), 34)
+    pygame.draw.ellipse(surf, (150, 190, 175), (W // 2 - 30, 238, 60, 14))
+
+    text(surf, "Where the fun is", 30, INK, (W // 2, 285))
+    card = pygame.Rect(40, 315, W - 80, 130)
+    rounded(surf, WHITE, card, 30, alpha=225, border=SKY)
+    text(surf, ADDRESS_LINES[0], 30, INK, (W // 2, 360), shadow=False)
+    text(surf, ADDRESS_LINES[1], 30, INK, (W // 2, 405), shadow=False)
+
+    text(surf, "See you around!", 46, HOT_PINK, (W // 2, 495))
+    for i, x in enumerate([110, W // 2, W - 110]):
+        draw_heart(surf, [PINK, LEMON, LAVENDER][i], x, int(545 + math.sin(t * 3 + i) * 5), 12)
+
+
+SLIDES = [slide_cover, slide_details, slide_location]
+
+
+# ----------------------------------------------------------------------------
+# app
+# ----------------------------------------------------------------------------
+class App:
+    def __init__(self, surface):
+        self.surf = surface
+        self.slide = 0
+        self.target = None
+        self.fade = 0.0
+        self.fade_dir = 0
+        self.confetti = [Confetti() for _ in range(55)]
+        init_backgrounds()
+        self.buttons = {
+            0: [Button("Continue", (W // 2, 702), action=lambda: self.go(1))],
+            1: [Button("See the Location", (W // 2, 672), color=MELON_RIND, action=lambda: self.go(2)),
+                Button("Back", (W // 2, 748), size=(150, 46), color=LAVENDER, action=lambda: self.go(0), font_size=20)],
+            2: [Button("Open in Maps", (W // 2, 600), color=SKY, action=lambda: open_url(MAPS_URL), size=(270, 58)),
+                Button("Visit Our Website", (W // 2, 672), action=lambda: open_url(WEBSITE_URL), size=(270, 58)),
+                Button("Back", (W // 2, 748), size=(150, 46), color=LAVENDER, action=lambda: self.go(1), font_size=20)],
+        }
+
+    def go(self, idx):
+        if self.fade_dir == 0:
+            self.target = idx
+            self.fade_dir = 1
+
+    def update(self, dt):
+        for c in self.confetti:
+            c.update(dt)
+        if self.fade_dir:
+            self.fade += self.fade_dir * 900 * dt
+            if self.fade >= 255:
+                self.fade = 255
+                self.slide = self.target
+                self.fade_dir = -1
+            elif self.fade <= 0:
+                self.fade = 0
+                self.fade_dir = 0
+
+    def click(self, pos):
+        if self.fade_dir:
+            return
+        for b in self.buttons[self.slide]:
+            if b.base.collidepoint(pos):
+                b.action()
+                break
+
+    def draw(self, t):
+        SLIDES[self.slide](self.surf, t, self.confetti)
+        mouse = pygame.mouse.get_pos()
+        for b in self.buttons[self.slide]:
+            b.draw(self.surf, t, mouse)
+        if self.fade > 0:
+            veil = pygame.Surface((W, H))
+            veil.fill(CREAM)
+            veil.set_alpha(int(self.fade))
+            self.surf.blit(veil, (0, 0))
+
+
+async def main():
+    pygame.init()
+    screen = pygame.display.set_mode((W, H))
+    pygame.display.set_caption(f"{CHILD_NAME}'s 1st Birthday Invitation")
+    clock = pygame.time.Clock()
+    app = App(screen)
+    t = 0.0
+    running = True
+    while running:
+        dt = clock.tick(FPS) / 1000
+        t += dt
+        for e in pygame.event.get():
+            if e.type == pygame.QUIT:
+                running = False
+            elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+                app.click(e.pos)
+            elif e.type == pygame.KEYDOWN:
+                if e.key in (pygame.K_RIGHT, pygame.K_RETURN, pygame.K_SPACE) and app.slide < 2:
+                    app.go(app.slide + 1)
+                elif e.key == pygame.K_LEFT and app.slide > 0:
+                    app.go(app.slide - 1)
+        app.update(dt)
+        app.draw(t)
+        pygame.display.flip()
+        await asyncio.sleep(0)   # required for pygbag / web
+    pygame.quit()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
